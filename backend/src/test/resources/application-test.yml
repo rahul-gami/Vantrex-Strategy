@@ -1,0 +1,13 @@
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+tradebot:
+  live:
+    enabled: false
+  crypto:
+    # Deterministic test-only 32-byte key (not used in production)
+    master-key-base64: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+  auth:
+    bootstrap-username: testadmin
+    bootstrap-password: "TestOnlyPassword!2026"

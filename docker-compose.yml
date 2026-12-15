@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: tradebotai-postgres
+    environment:
+      POSTGRES_DB: tradebotai
+      POSTGRES_USER: ${TRADEBOT_DB_USER:-tradebotai}
+      POSTGRES_PASSWORD: ${TRADEBOT_DB_PASSWORD:-tradebotai_local_dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - tradebotai_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${TRADEBOT_DB_USER:-tradebotai} -d tradebotai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  tradebotai_pgdata:
