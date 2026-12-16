@@ -20,15 +20,62 @@ export interface ComponentHealth {
   observedAt: string;
 }
 
+export type TradingEnvironment = 'SPOT_TESTNET' | 'SPOT_DEMO' | 'LIVE';
+export type AuthMethod = 'HMAC' | 'ED25519' | 'RSA';
+
 export interface SystemHealthSnapshot {
   overallStatus: string;
   botEnabled: boolean;
-  activeEnvironment: 'SPOT_TESTNET' | 'SPOT_DEMO' | 'LIVE';
+  activeEnvironment: TradingEnvironment;
   globalOperationalState: string;
   liveReady: boolean;
   unconfirmedLiveGateCount: number;
   observedAt: string;
   components: ComponentHealth[];
+}
+
+export interface ConnectionStatusDto {
+  environment: TradingEnvironment;
+  authMethod: AuthMethod | null;
+  apiKeyMasked: string | null;
+  status: 'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'AUTH_ERROR' | 'PERMISSION_ERROR' | 'DEGRADED';
+  permissions: string[];
+  canReadAccount: boolean;
+  canTrade: boolean;
+  withdrawalsDisabledSafe: boolean;
+  lastHealthCheckAt: string | null;
+  lastAccountSyncAt: string | null;
+  lastErrorCode: string | null;
+  lastErrorMessage: string | null;
+  credentialUpdateAllowed: boolean;
+  credentialUpdateBlockedReason: string | null;
+}
+
+export interface ConnectionsOverviewResponse {
+  liveEnabled: boolean;
+  connections: ConnectionStatusDto[];
+}
+
+export interface ConnectionVerificationResult {
+  passed: boolean;
+  canReadAccount: boolean;
+  canTrade: boolean;
+  withdrawalsDisabledSafe: boolean;
+  permissions: string[];
+  message: string;
+}
+
+export interface BalanceOverviewDto {
+  environment: TradingEnvironment;
+  totalUsdt: string;
+  availableFreeUsdt: string;
+  lockedUsdt: string;
+  reservedUsdt: string;
+  activeTradeInvestmentUsdt: string;
+  unallocatedUsdt: string;
+  externalDiscrepancy: boolean;
+  discrepancyMessage: string | null;
+  observedAt: string | null;
 }
 
 function getCookie(name: string): string | null {

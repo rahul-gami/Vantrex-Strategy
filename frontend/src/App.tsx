@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { apiRequest, SystemHealthSnapshot, UserSession } from './lib/api';
+import { ApiConnectionPanel } from './components/ApiConnectionPanel';
 
 export function App() {
   const [user, setUser] = useState<UserSession | null>(null);
@@ -189,6 +190,11 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-7xl px-6 py-6 space-y-6">
+        <ApiConnectionPanel
+          defaultEnvironment={health?.activeEnvironment ?? 'SPOT_TESTNET'}
+          onSyncCompleted={loadSystemHealth}
+        />
+
         <section className="rounded-xl border border-slate-800 bg-[#121824] p-5">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
             <div>
