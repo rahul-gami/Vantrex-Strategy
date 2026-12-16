@@ -1,0 +1,213 @@
+import { useCallback, useEffect, useState } from 'react';
+import { BarChart3, History, ScrollText } from 'lucide-react';
+import {
+  apiRequest,
+  PnlAnalyticsDto,
+  TradeEventDto,
+  TradeSummaryDto,
+  TradingEnvironment,
+} from '../lib/api';
+
+interface Props {
+  environment: TradingEnvironment;
+}
+
+const TRADE_FILTERS = [
+  'ALL',
+  'PROFITABLE',
+  'LOSING',
+  'PROFIT_TARGET',
+  'EMERGENCY_EXIT',
+  'MANUAL_EXIT',
+] as const;
+
+export function TradeHistoryAndAnalyticsPanel({ environment }: Props) {
+  const [analytics, setAnalytics] = useState<PnlAnalyticsDto | null>(null);
+  const [trades, setTrades] = useState<TradeSummaryDto[]>([]);
+  const [events, setEvents] = useState<TradeEventDto[]>([]);
+  const [filter, setFilter] = useState<string>('ALL');
+  const [tab, setTab] = useState<'history' | 'events'>('history');
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [a, t, e] = await Promise.all([
+        apiRequest<PnlAnalyticsDto>(`/api/v1/trades/analytics/${environment}`),
+        apiRequest<TradeSummaryDto[]>(`/api/v1/trades?filter=${filter}`),
+        apiRequest<TradeEventDto[]>('/api/v1/events?size=50'),
+      ]);
+      setAnalytics(a);
+      setTrades(t);
+      setEvents(e);
+    } catch {
+      // Keep non-blocking empty state
+    }
+  }, [environment, filter]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  return (
+    <div className="space-y-6">
+      {/* P&L Analytics */}
+      <section className="rounded-xl border border-slate-800 bg-[#121824] p-5">
+        <div className="flex items-center gap-2.5 mb-4">
+          <BarChart3 className="h-4 w-4 text-cyan-400" />
+          <div>
+            <h2 className="text-sm font-semibold text-slate-100">P&amp;L Analytics ({environment})</h2>
+            <p className="text-xs text-slate-400">
+              Completed realized Net P&amp;L is strictly separated from active unrealized P&amp;L.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <StatCard
+            label="Realized Net P&L"
+            value={`${Number(analytics?.realizedNetPnlUsdt ?? 0).toFixed(2)} USDT`}
+          />
+          <StatCard
+            label="Active Unrealized P&L"
+            value={`${Number(analytics?.activeUnrealizedPnlUsdt ?? 0).toFixed(2)} USDT`}
+          />
+          <StatCard
+            label="Completed Trades"
+            value={String(analytics?.completedTradesCount ?? 0)}
+          />
+          <StatCard
+            label="Win / Loss"
+            value={`${analytics?.winsCount ?? 0} W / ${analytics?.lossesCount ?? 0} L`}
+          />
+          <StatCard
+            label="Actual Fees Paid"
+            value={`${Number(analytics?.totalRealizedFeesUsdt ?? 0).toFixed(4)} USDT`}
+          />
+        </div>
+      </section>
+
+      {/* Trade History & Activity Log */}
+      <section className="rounded-xl border border-slate-800 bg-[#121824] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTab('history')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+                tab === 'history'
+                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              Immutable Trade History ({trades.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('events')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+                tab === 'events'
+                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ScrollText className="h-3.5 w-3.5" />
+              Activity / Audit Log ({events.length})
+            </button>
+          </div>
+
+          {tab === 'history' && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {TRADE_FILTERS.map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFilter(f)}
+                  className={`rounded px-2 py-1 text-[11px] font-medium border ${
+                    filter === f
+                      ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
+                      : 'border-slate-800 bg-[#0B0F17] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {tab === 'history' ? (
+          trades.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-800 bg-[#0B0F17] py-6 text-center text-xs text-slate-400">
+              No completed trades recorded yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-800 text-slate-400">
+                  <tr>
+                    <th className="py-2 pr-3 font-medium">Symbol</th>
+                    <th className="py-2 pr-3 font-medium">Slot</th>
+                    <th className="py-2 pr-3 font-medium">Level</th>
+                    <th className="py-2 pr-3 font-medium">Exit Reason</th>
+                    <th className="py-2 pr-3 font-medium">Buy Cost</th>
+                    <th className="py-2 pr-3 font-medium">Fees (USDT)</th>
+                    <th className="py-2 font-medium">Net P&amp;L (USDT)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {trades.map((t) => (
+                    <tr key={t.id}>
+                      <td className="py-2 pr-3 font-semibold text-slate-100">{t.symbol}</td>
+                      <td className="py-2 pr-3 text-slate-300">Slot {t.slotNumber}</td>
+                      <td className="py-2 pr-3 font-mono text-slate-300">L{t.currentLevelReached}</td>
+                      <td className="py-2 pr-3 text-slate-300">{t.exitReason ?? '—'}</td>
+                      <td className="py-2 pr-3 font-mono tabular-nums text-slate-300">
+                        {Number(t.totalBuyQuoteCost).toFixed(2)}
+                      </td>
+                      <td className="py-2 pr-3 font-mono tabular-nums text-slate-300">
+                        {Number(t.totalFeesUsdt).toFixed(4)}
+                      </td>
+                      <td
+                        className={`py-2 font-mono font-semibold tabular-nums ${
+                          Number(t.netPnlUsdt ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {t.netPnlUsdt ? Number(t.netPnlUsdt).toFixed(4) : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : (
+          <div className="space-y-1.5 max-h-72 overflow-y-auto">
+            {events.map((ev) => (
+              <div
+                key={ev.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-[#0B0F17] px-3 py-2 text-xs"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                    {ev.eventType}
+                  </span>
+                  <span className="text-slate-200">{ev.message}</span>
+                </div>
+                <span className="font-mono text-[11px] text-slate-400">{ev.createdAt}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function StatCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-slate-800 bg-[#0B0F17] p-3">
+      <div className="text-[11px] text-slate-400">{label}</div>
+      <div className="mt-1 text-sm font-semibold tabular-nums text-slate-100">{value}</div>
+    </div>
+  );
+}

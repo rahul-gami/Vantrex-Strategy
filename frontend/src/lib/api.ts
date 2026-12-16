@@ -156,6 +156,47 @@ export interface SlotCardDto {
   updatedAt: string;
 }
 
+export interface TradeSummaryDto {
+  id: string;
+  slotNumber: number;
+  environment: TradingEnvironment;
+  symbol: string;
+  status: string;
+  currentLevelReached: number;
+  totalBuyQuoteCost: string;
+  totalBaseAcquired: string;
+  weightedAvgBuyPrice: string | null;
+  totalSellQuoteProceeds: string;
+  totalFeesUsdt: string;
+  grossPnlUsdt: string | null;
+  netPnlUsdt: string | null;
+  exitReason: string | null;
+  startedAt: string;
+  completedAt: string | null;
+}
+
+export interface PnlAnalyticsDto {
+  environment: TradingEnvironment;
+  completedTradesCount: number;
+  winsCount: number;
+  lossesCount: number;
+  realizedNetPnlUsdt: string;
+  activeUnrealizedPnlUsdt: string;
+  totalRealizedFeesUsdt: string;
+}
+
+export interface TradeEventDto {
+  id: number;
+  eventType: string;
+  environment: string;
+  tradeId: string | null;
+  slotNumber: number | null;
+  actor: string;
+  afterState: string | null;
+  message: string;
+  createdAt: string;
+}
+
 function getCookie(name: string): string | null {
   const match = document.cookie
     .split('; ')

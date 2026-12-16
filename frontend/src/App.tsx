@@ -13,6 +13,7 @@ import { apiRequest, BotStateDto, SystemHealthSnapshot, UserSession } from './li
 import { ApiConnectionPanel } from './components/ApiConnectionPanel';
 import { BuildStrategyPanel } from './components/BuildStrategyPanel';
 import { MarketScannerPanel } from './components/MarketScannerPanel';
+import { TradeHistoryAndAnalyticsPanel } from './components/TradeHistoryAndAnalyticsPanel';
 import { TradingSlotsPanel } from './components/TradingSlotsPanel';
 
 export function App() {
@@ -260,6 +261,8 @@ export function App() {
         />
 
         <MarketScannerPanel environment={health?.activeEnvironment ?? 'SPOT_TESTNET'} />
+
+        <TradeHistoryAndAnalyticsPanel environment={health?.activeEnvironment ?? 'SPOT_TESTNET'} />
 
         <section className="rounded-xl border border-slate-800 bg-[#121824] p-5">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
