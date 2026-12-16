@@ -6,11 +6,14 @@ import {
   Database,
   Lock,
   LogOut,
+  Power,
   ShieldCheck,
 } from 'lucide-react';
-import { apiRequest, SystemHealthSnapshot, UserSession } from './lib/api';
+import { apiRequest, BotStateDto, SystemHealthSnapshot, UserSession } from './lib/api';
 import { ApiConnectionPanel } from './components/ApiConnectionPanel';
+import { BuildStrategyPanel } from './components/BuildStrategyPanel';
 import { MarketScannerPanel } from './components/MarketScannerPanel';
+import { TradingSlotsPanel } from './components/TradingSlotsPanel';
 
 export function App() {
   const [user, setUser] = useState<UserSession | null>(null);
@@ -22,6 +25,9 @@ export function App() {
 
   const [health, setHealth] = useState<SystemHealthSnapshot | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
+  const [botState, setBotState] = useState<BotStateDto | null>(null);
+  const [botToggleBusy, setBotToggleBusy] = useState(false);
+  const [botError, setBotError] = useState<string | null>(null);
 
   useEffect(() => {
     void loadSession();
@@ -42,14 +48,48 @@ export function App() {
   async function loadSystemHealth() {
     try {
       setHealthError(null);
-      const snapshot = await apiRequest<SystemHealthSnapshot>('/api/v1/health/system');
+      const [snapshot, bot] = await Promise.all([
+        apiRequest<SystemHealthSnapshot>('/api/v1/health/system'),
+        apiRequest<BotStateDto>('/api/v1/bot'),
+      ]);
       setHealth(snapshot);
+      setBotState(bot);
     } catch (err) {
       const message =
         typeof err === 'object' && err !== null && 'message' in err
           ? String((err as { message: unknown }).message)
           : 'Failed to load system health';
       setHealthError(message);
+    }
+  }
+
+  async function handleToggleBot() {
+    if (!botState) return;
+    const turningOn = !botState.botEnabled;
+    const confirmed = window.confirm(
+      turningOn
+        ? `Turn Bot ON in ${botState.activeEnvironment}? Automated candidate selection and 4-level Spot entries will start when gates pass.`
+        : 'Turn Bot OFF? New trade entries will stop, while existing active trades continue under strategy rules.'
+    );
+    if (!confirmed) return;
+
+    setBotToggleBusy(true);
+    setBotError(null);
+    try {
+      const updated = await apiRequest<BotStateDto>(
+        turningOn ? '/api/v1/bot/on' : '/api/v1/bot/off',
+        { method: 'POST' }
+      );
+      setBotState(updated);
+      await loadSystemHealth();
+    } catch (err) {
+      const message =
+        typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'Failed to update Bot state';
+      setBotError(message);
+    } finally {
+      setBotToggleBusy(false);
     }
   }
 
@@ -177,6 +217,19 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-4 text-xs">
+            <button
+              type="button"
+              disabled={botToggleBusy || !botState}
+              onClick={handleToggleBot}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-semibold transition-colors disabled:opacity-40 ${
+                botState?.botEnabled
+                  ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                  : 'border-slate-700 bg-[#0B0F17] text-slate-200 hover:bg-slate-800'
+              }`}
+            >
+              <Power className="h-3.5 w-3.5" />
+              {botState?.botEnabled ? 'Bot: ON' : 'Bot: OFF'}
+            </button>
             <span className="text-slate-400">Signed in as {user.username}</span>
             <button
               type="button"
@@ -191,6 +244,16 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-7xl px-6 py-6 space-y-6">
+        {botError && (
+          <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+            {botError}
+          </div>
+        )}
+
+        <TradingSlotsPanel environment={health?.activeEnvironment ?? 'SPOT_TESTNET'} />
+
+        <BuildStrategyPanel onStrategyUpdated={loadSystemHealth} />
+
         <ApiConnectionPanel
           defaultEnvironment={health?.activeEnvironment ?? 'SPOT_TESTNET'}
           onSyncCompleted={loadSystemHealth}

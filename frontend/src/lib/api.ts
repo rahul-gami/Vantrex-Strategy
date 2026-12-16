@@ -114,6 +114,48 @@ export interface ScanSummary {
   scannedAt: string;
 }
 
+export interface StrategyViewDto {
+  id: string;
+  versionNumber: number;
+  level1AmountUsdt: string;
+  level2AmountUsdt: string;
+  level3AmountUsdt: string;
+  level4AmountUsdt: string;
+  totalPrincipal40xUsdt: string;
+  estimatedCycleFeesUsdt: string;
+  feeReserve3xUsdt: string;
+  totalRequiredReservationUsdt: string;
+  profitTargetBasis: string;
+  editAllowed: boolean;
+  editBlockedReason: string | null;
+  createdAt: string;
+}
+
+export interface BotStateDto {
+  botEnabled: boolean;
+  activeEnvironment: TradingEnvironment;
+  globalOperationalState: string;
+  updatedAt: string;
+}
+
+export interface SlotCardDto {
+  slotNumber: number;
+  status: 'EMPTY' | 'ACTIVE' | 'BUY_PENDING' | 'EXIT_PENDING' | 'RECOVERY' | 'COMPLETED';
+  tradeId: string | null;
+  symbol: string | null;
+  currentLevelReached: number;
+  nextBuyTriggerPrice: string | null;
+  nextBuyBasisPrice: string | null;
+  weightedAvgBuyPrice: string | null;
+  deployedInvestmentUsdt: string;
+  reservedUsdt: string;
+  currentPrice: string | null;
+  unrealizedPnlUsdt: string | null;
+  blockedReason: string | null;
+  lastEventSummary: string | null;
+  updatedAt: string;
+}
+
 function getCookie(name: string): string | null {
   const match = document.cookie
     .split('; ')
