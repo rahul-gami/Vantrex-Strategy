@@ -9,10 +9,11 @@ import {
   Power,
   ShieldCheck,
 } from 'lucide-react';
-import { apiRequest, BotStateDto, SystemHealthSnapshot, UserSession } from './lib/api';
+import { apiRequest, BotStateDto, SlotCardDto, SystemHealthSnapshot, UserSession } from './lib/api';
 import { ApiConnectionPanel } from './components/ApiConnectionPanel';
 import { BuildStrategyPanel } from './components/BuildStrategyPanel';
 import { MarketScannerPanel } from './components/MarketScannerPanel';
+import { SystemHealthAndGatesPanel } from './components/SystemHealthAndGatesPanel';
 import { TradeHistoryAndAnalyticsPanel } from './components/TradeHistoryAndAnalyticsPanel';
 import { TradingSlotsPanel } from './components/TradingSlotsPanel';
 
@@ -27,12 +28,35 @@ export function App() {
   const [health, setHealth] = useState<SystemHealthSnapshot | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [botState, setBotState] = useState<BotStateDto | null>(null);
+  const [liveSlots, setLiveSlots] = useState<SlotCardDto[] | null>(null);
   const [botToggleBusy, setBotToggleBusy] = useState(false);
   const [botError, setBotError] = useState<string | null>(null);
 
   useEffect(() => {
     void loadSession();
   }, []);
+
+  useEffect(() => {
+    if (!user || typeof EventSource === 'undefined') return;
+    const source = new EventSource('/api/v1/stream/dashboard', { withCredentials: true });
+    source.addEventListener('dashboard-tick', (event) => {
+      try {
+        const data = JSON.parse((event as MessageEvent).data) as {
+          botState?: BotStateDto;
+          health?: SystemHealthSnapshot;
+          slots?: SlotCardDto[];
+        };
+        if (data.botState) setBotState(data.botState);
+        if (data.health) setHealth(data.health);
+        if (data.slots) setLiveSlots(data.slots);
+      } catch {
+        // Ignore malformed tick
+      }
+    });
+    return () => {
+      source.close();
+    };
+  }, [user]);
 
   async function loadSession() {
     try {
@@ -251,7 +275,10 @@ export function App() {
           </div>
         )}
 
-        <TradingSlotsPanel environment={health?.activeEnvironment ?? 'SPOT_TESTNET'} />
+        <TradingSlotsPanel
+          environment={health?.activeEnvironment ?? 'SPOT_TESTNET'}
+          liveSlots={liveSlots}
+        />
 
         <BuildStrategyPanel onStrategyUpdated={loadSystemHealth} />
 
@@ -263,6 +290,8 @@ export function App() {
         <MarketScannerPanel environment={health?.activeEnvironment ?? 'SPOT_TESTNET'} />
 
         <TradeHistoryAndAnalyticsPanel environment={health?.activeEnvironment ?? 'SPOT_TESTNET'} />
+
+        <SystemHealthAndGatesPanel health={health} />
 
         <section className="rounded-xl border border-slate-800 bg-[#121824] p-5">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-4">

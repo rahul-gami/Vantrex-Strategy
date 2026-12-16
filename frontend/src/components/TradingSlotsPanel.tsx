@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Layers, RefreshCw } from 'lucide-react';
-import { apiRequest, SlotCardDto, TradingEnvironment } from '../lib/api';
+import { apiRequest, ManualExitResultDto, SlotCardDto, TradingEnvironment } from '../lib/api';
 
 interface TradingSlotsPanelProps {
   environment: TradingEnvironment;
+  liveSlots?: SlotCardDto[] | null;
 }
 
-export function TradingSlotsPanel({ environment }: TradingSlotsPanelProps) {
+export function TradingSlotsPanel({ environment, liveSlots }: TradingSlotsPanelProps) {
   const [slots, setSlots] = useState<SlotCardDto[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [exitMessage, setExitMessage] = useState<string | null>(null);
+  const [exitingSlot, setExitingSlot] = useState<number | null>(null);
 
   const loadSlots = useCallback(async () => {
     try {
@@ -27,6 +30,42 @@ export function TradingSlotsPanel({ environment }: TradingSlotsPanelProps) {
   useEffect(() => {
     void loadSlots();
   }, [loadSlots]);
+
+  useEffect(() => {
+    if (liveSlots && liveSlots.length > 0) {
+      setSlots(liveSlots);
+    }
+  }, [liveSlots]);
+
+  async function handleManualExit(slot: SlotCardDto) {
+    if (!slot.symbol) return;
+    const confirmed = window.confirm(
+      `Manual Exit Slot ${slot.slotNumber} (${slot.symbol})?\n\n` +
+        'This will stop averaging buys for this trade, cancel any open buy orders, ' +
+        'and sell ONLY the remaining bot-owned position.'
+    );
+    if (!confirmed) return;
+
+    setExitingSlot(slot.slotNumber);
+    setError(null);
+    setExitMessage(null);
+    try {
+      const res = await apiRequest<ManualExitResultDto>(
+        `/api/v1/slots/${slot.slotNumber}/manual-exit`,
+        { method: 'POST' }
+      );
+      setExitMessage(`Slot ${res.slotNumber} (${res.symbol}): ${res.status} — ${res.message}`);
+      await loadSlots();
+    } catch (err) {
+      const msg =
+        typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'Manual Exit failed.';
+      setError(msg);
+    } finally {
+      setExitingSlot(null);
+    }
+  }
 
   return (
     <section className="rounded-xl border border-slate-800 bg-[#121824] p-5 space-y-4">
@@ -55,6 +94,12 @@ export function TradingSlotsPanel({ environment }: TradingSlotsPanelProps) {
       {error && (
         <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
           {error}
+        </div>
+      )}
+
+      {exitMessage && (
+        <div className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs text-cyan-200">
+          {exitMessage}
         </div>
       )}
 
@@ -92,6 +137,11 @@ export function TradingSlotsPanel({ environment }: TradingSlotsPanelProps) {
                     <div>Deployed: {Number(slot.deployedInvestmentUsdt).toFixed(2)} USDT</div>
                     <div>Reserved: {Number(slot.reservedUsdt).toFixed(2)} USDT</div>
                   </div>
+                  {slot.lastEventSummary && (
+                    <p className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
+                      {slot.lastEventSummary}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="mt-3 text-xs text-slate-400">
@@ -103,11 +153,15 @@ export function TradingSlotsPanel({ environment }: TradingSlotsPanelProps) {
             {slot.symbol && (
               <button
                 type="button"
-                disabled
-                title="Manual Exit workflow unlocks in Phase 6"
-                className="w-full rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 opacity-70"
+                disabled={exitingSlot === slot.slotNumber}
+                onClick={() => handleManualExit(slot)}
+                className="w-full rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 transition-colors"
               >
-                Manual Exit ({slot.symbol})
+                {exitingSlot === slot.slotNumber
+                  ? 'Executing Manual Exit...'
+                  : slot.status === 'EXIT_PENDING'
+                    ? `Retry / Reconcile Exit (${slot.symbol})`
+                    : `Manual Exit (${slot.symbol})`}
               </button>
             )}
           </article>

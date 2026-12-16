@@ -1,6 +1,7 @@
 package com.tradebotai.api;
 
 import com.tradebotai.domain.enums.TradingEnvironment;
+import com.tradebotai.execution.ManualExitService;
 import com.tradebotai.slot.SlotCapitalManager;
 import com.tradebotai.strategy.BotControlService;
 import org.springframework.security.core.Authentication;
@@ -21,10 +22,16 @@ public class BotAndSlotsController {
 
     private final BotControlService botControlService;
     private final SlotCapitalManager slotCapitalManager;
+    private final ManualExitService manualExitService;
 
-    public BotAndSlotsController(BotControlService botControlService, SlotCapitalManager slotCapitalManager) {
+    public BotAndSlotsController(
+            BotControlService botControlService,
+            SlotCapitalManager slotCapitalManager,
+            ManualExitService manualExitService
+    ) {
         this.botControlService = botControlService;
         this.slotCapitalManager = slotCapitalManager;
+        this.manualExitService = manualExitService;
     }
 
     @GetMapping("/bot")
@@ -47,5 +54,14 @@ public class BotAndSlotsController {
     @GetMapping("/slots/{environment}")
     public List<SlotCapitalManager.SlotCardDto> listSlots(@PathVariable TradingEnvironment environment) {
         return slotCapitalManager.listSlotCards(environment);
+    }
+
+    @PostMapping("/slots/{slotNumber}/manual-exit")
+    public ManualExitService.ManualExitResult manualExit(
+            @PathVariable short slotNumber,
+            Authentication authentication
+    ) {
+        String actor = authentication != null ? authentication.getName() : "USER";
+        return manualExitService.requestManualExit(slotNumber, actor, null);
     }
 }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, History, ScrollText } from 'lucide-react';
+import { BarChart3, History, ScrollText, X } from 'lucide-react';
 import {
   apiRequest,
   PnlAnalyticsDto,
+  TradeDetailDto,
   TradeEventDto,
   TradeSummaryDto,
   TradingEnvironment,
@@ -27,6 +28,16 @@ export function TradeHistoryAndAnalyticsPanel({ environment }: Props) {
   const [events, setEvents] = useState<TradeEventDto[]>([]);
   const [filter, setFilter] = useState<string>('ALL');
   const [tab, setTab] = useState<'history' | 'events'>('history');
+  const [selectedDetail, setSelectedDetail] = useState<TradeDetailDto | null>(null);
+
+  async function openTradeDetail(tradeId: string) {
+    try {
+      const detail = await apiRequest<TradeDetailDto>(`/api/v1/trades/${tradeId}`);
+      setSelectedDetail(detail);
+    } catch {
+      // ignore transient fetch errors
+    }
+  }
 
   const loadAll = useCallback(async () => {
     try {
@@ -156,7 +167,11 @@ export function TradeHistoryAndAnalyticsPanel({ environment }: Props) {
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
                   {trades.map((t) => (
-                    <tr key={t.id}>
+                    <tr
+                      key={t.id}
+                      onClick={() => openTradeDetail(t.id)}
+                      className="cursor-pointer hover:bg-slate-800/40 transition-colors"
+                    >
                       <td className="py-2 pr-3 font-semibold text-slate-100">{t.symbol}</td>
                       <td className="py-2 pr-3 text-slate-300">Slot {t.slotNumber}</td>
                       <td className="py-2 pr-3 font-mono text-slate-300">L{t.currentLevelReached}</td>
@@ -199,6 +214,77 @@ export function TradeHistoryAndAnalyticsPanel({ environment }: Props) {
           </div>
         )}
       </section>
+
+      {selectedDetail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-xl border border-slate-700 bg-[#121824] p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-100">
+                  Trade Ledger Detail — {selectedDetail.summary.symbol} (Slot {selectedDetail.summary.slotNumber})
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Exit: {selectedDetail.summary.exitReason ?? selectedDetail.summary.status} · Weighted Avg:{' '}
+                  {selectedDetail.summary.weightedAvgBuyPrice ?? '—'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedDetail(null)}
+                className="rounded-lg border border-slate-700 p-1.5 text-slate-400 hover:text-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold text-slate-300">Order Intents ({selectedDetail.intents.length})</h4>
+              <div className="space-y-1">
+                {selectedDetail.intents.map((intent) => (
+                  <div
+                    key={intent.id}
+                    className="flex flex-wrap items-center justify-between rounded border border-slate-800 bg-[#0B0F17] px-3 py-1.5 text-xs"
+                  >
+                    <span className="font-mono text-cyan-300">{intent.actionType}</span>
+                    <span className="font-mono text-slate-400">{intent.clientOrderId}</span>
+                    <span className="text-slate-200">{intent.state}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold text-slate-300">Confirmed Fills ({selectedDetail.fills.length})</h4>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-800 text-slate-400">
+                    <tr>
+                      <th className="py-1.5 pr-2">Side</th>
+                      <th className="py-1.5 pr-2">Price</th>
+                      <th className="py-1.5 pr-2">Qty</th>
+                      <th className="py-1.5 pr-2">Quote</th>
+                      <th className="py-1.5">Commission</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60 font-mono">
+                    {selectedDetail.fills.map((f) => (
+                      <tr key={f.id}>
+                        <td className="py-1.5 pr-2 text-slate-200">{f.side}</td>
+                        <td className="py-1.5 pr-2 text-slate-300">{f.price}</td>
+                        <td className="py-1.5 pr-2 text-slate-300">{f.quantity}</td>
+                        <td className="py-1.5 pr-2 text-slate-300">{Number(f.quoteAmount).toFixed(4)}</td>
+                        <td className="py-1.5 text-slate-300">
+                          {f.commission} {f.commissionAsset} ({Number(f.commissionUsdtEquivalent).toFixed(4)} USDT)
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

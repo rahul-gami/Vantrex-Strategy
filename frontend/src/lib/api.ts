@@ -197,6 +197,56 @@ export interface TradeEventDto {
   createdAt: string;
 }
 
+export interface ManualExitResultDto {
+  slotNumber: number;
+  tradeId: string;
+  symbol: string;
+  status: string;
+  message: string;
+}
+
+export interface OrderIntentDto {
+  id: string;
+  clientOrderId: string;
+  actionType: string;
+  side: string;
+  state: string;
+  requestedQuoteQty: string | null;
+  requestedBaseQty: string | null;
+  createdAt: string;
+}
+
+export interface FillDto {
+  id: string;
+  binanceTradeId: number;
+  side: string;
+  price: string;
+  quantity: string;
+  quoteAmount: string;
+  commission: string;
+  commissionAsset: string;
+  commissionUsdtEquivalent: string;
+  fillTime: string;
+}
+
+export interface TradeDetailDto {
+  summary: TradeSummaryDto;
+  intents: OrderIntentDto[];
+  fills: FillDto[];
+}
+
+export interface OwnerDecisionGateDto {
+  decisionKey: string;
+  category: string;
+  description: string;
+  gateStatus: 'UNCONFIRMED' | 'CONFIRMED_DEMO_ONLY' | 'CONFIRMED_LIVE';
+  configuredValueJson: string;
+  demoDefaultJson: string;
+  blocksLive: boolean;
+  confirmedBy: string | null;
+  confirmedAt: string | null;
+}
+
 function getCookie(name: string): string | null {
   const match = document.cookie
     .split('; ')
