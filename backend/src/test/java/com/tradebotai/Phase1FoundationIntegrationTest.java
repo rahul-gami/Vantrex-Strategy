@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -87,6 +88,16 @@ class Phase1FoundationIntegrationTest {
                 .andExpect(jsonPath("$.botEnabled").value(false))
                 .andExpect(jsonPath("$.activeEnvironment").value("SPOT_TESTNET"))
                 .andExpect(jsonPath("$.liveReady").value(false));
+
+        // Update Build Strategy (must flush previous is_active=false before inserting new active row)
+        mockMvc.perform(put("/api/v1/strategy")
+                        .session(session)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"level1AmountUsdt\": 10}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.level1AmountUsdt").value(10))
+                .andExpect(jsonPath("$.totalPrincipal40xUsdt").value(400));
 
         // Verify immutable audit log protection
         UUID corr = UUID.randomUUID();

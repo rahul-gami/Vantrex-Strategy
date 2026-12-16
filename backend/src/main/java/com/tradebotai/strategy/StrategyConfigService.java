@@ -58,7 +58,7 @@ public class StrategyConfigService {
                 .orElse(previous.getVersionNumber() + 1);
 
         previous.setActive(false);
-        strategyConfigRepository.save(previous);
+        strategyConfigRepository.saveAndFlush(previous);
 
         StrategyConfigEntity next = new StrategyConfigEntity();
         next.setId(UUID.randomUUID());
