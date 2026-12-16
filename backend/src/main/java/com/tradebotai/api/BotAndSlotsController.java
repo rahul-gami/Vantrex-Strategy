@@ -51,6 +51,15 @@ public class BotAndSlotsController {
         return botControlService.turnBotOff(actor);
     }
 
+    @PostMapping("/bot/environment/{environment}")
+    public BotControlService.BotStateDto switchEnvironment(
+            @PathVariable TradingEnvironment environment,
+            Authentication authentication
+    ) {
+        String actor = authentication != null ? authentication.getName() : "USER";
+        return botControlService.switchEnvironment(environment, actor);
+    }
+
     @GetMapping("/slots/{environment}")
     public List<SlotCapitalManager.SlotCardDto> listSlots(@PathVariable TradingEnvironment environment) {
         return slotCapitalManager.listSlotCards(environment);

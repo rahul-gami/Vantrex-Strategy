@@ -243,9 +243,21 @@ export function ApiConnectionPanel({ defaultEnvironment, onSyncCompleted }: ApiC
               <button
                 key={env}
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   setSelectedEnv(env);
                   setFeedback(null);
+                  if (env !== 'LIVE' && !updateLocked) {
+                    try {
+                      await apiRequest(`/api/v1/bot/environment/${env}`, { method: 'POST' });
+                      onSyncCompleted?.();
+                    } catch (err) {
+                      const msg =
+                        typeof err === 'object' && err !== null && 'message' in err
+                          ? String((err as { message: unknown }).message)
+                          : `Could not switch active environment to ${env}`;
+                      setFeedback({ kind: 'error', text: msg });
+                    }
+                  }
                 }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${
                   selectedEnv === env

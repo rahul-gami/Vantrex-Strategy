@@ -9,6 +9,7 @@ import com.tradebotai.persistence.entity.BotRuntimeStateEntity;
 import com.tradebotai.persistence.repo.ApiConnectionRepository;
 import com.tradebotai.persistence.repo.BotRuntimeStateRepository;
 import com.tradebotai.persistence.repo.OwnerDecisionGateRepository;
+import com.tradebotai.slot.UpdateLockService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,7 @@ public class BotControlService {
     private final BotRuntimeStateRepository runtimeStateRepository;
     private final ApiConnectionRepository apiConnectionRepository;
     private final OwnerDecisionGateRepository decisionGateRepository;
+    private final UpdateLockService updateLockService;
     private final AuditEventService auditEventService;
     private final TradeBotProperties properties;
 
@@ -32,12 +34,14 @@ public class BotControlService {
             BotRuntimeStateRepository runtimeStateRepository,
             ApiConnectionRepository apiConnectionRepository,
             OwnerDecisionGateRepository decisionGateRepository,
+            UpdateLockService updateLockService,
             AuditEventService auditEventService,
             TradeBotProperties properties
     ) {
         this.runtimeStateRepository = runtimeStateRepository;
         this.apiConnectionRepository = apiConnectionRepository;
         this.decisionGateRepository = decisionGateRepository;
+        this.updateLockService = updateLockService;
         this.auditEventService = auditEventService;
         this.properties = properties;
     }
@@ -121,6 +125,45 @@ public class BotControlService {
                     "ON",
                     "OFF",
                     "Bot turned OFF; new entries stopped while existing active trades continue under strategy rules.",
+                    "{}"
+            );
+        }
+        return toDto(runtime);
+    }
+
+    @Transactional
+    public BotStateDto switchEnvironment(TradingEnvironment targetEnvironment, String actor) {
+        updateLockService.assertUnlocked("Cannot switch trading environment");
+        BotRuntimeStateEntity runtime = runtimeStateRepository.findById((short) 1)
+                .orElseThrow(() -> new IllegalStateException("Missing bot_runtime_state."));
+
+        if (targetEnvironment.isLiveRealMoney()) {
+            if (properties.live() == null || !properties.live().enabled()) {
+                throw new IllegalStateException("Cannot switch to LIVE: Live mode is disabled in configuration.");
+            }
+            long unconfirmed = decisionGateRepository.countByBlocksLiveTrueAndGateStatusNot("CONFIRMED_LIVE");
+            if (unconfirmed > 0) {
+                throw new IllegalStateException("Cannot switch to LIVE: " + unconfirmed + " owner decision gate(s) remain unconfirmed.");
+            }
+        }
+
+        TradingEnvironment prev = runtime.getActiveEnvironment();
+        if (prev != targetEnvironment) {
+            runtime.setActiveEnvironment(targetEnvironment);
+            runtime.setUpdatedAt(Instant.now());
+            runtimeStateRepository.save(runtime);
+
+            auditEventService.record(
+                    "ENVIRONMENT_SWITCHED",
+                    targetEnvironment.name(),
+                    null,
+                    null,
+                    null,
+                    UUID.randomUUID(),
+                    actor != null ? actor : "USER",
+                    prev.name(),
+                    targetEnvironment.name(),
+                    "Active trading environment switched from " + prev + " to " + targetEnvironment,
                     "{}"
             );
         }
