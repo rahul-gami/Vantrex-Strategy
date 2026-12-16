@@ -268,7 +268,7 @@ class ManualExitAndRecoveryTest {
         assertThat(trade.getStatus()).isEqualTo("EXIT_PENDING");
         assertThat(slot.getStatus()).isEqualTo(SlotStatus.EXIT_PENDING);
         assertThat(outboxActions).hasSize(1);
-        assertThat(outboxActions.get(0).getActionType()).isEqualTo("MANUAL_EXIT_RETRY");
+        assertThat(outboxActions.get(0).getActionType()).isEqualTo("COMPLETE_MANUAL_EXIT");
     }
 
     @Test

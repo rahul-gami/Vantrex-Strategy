@@ -79,6 +79,9 @@ class ExecutionEngineServiceTest {
         );
 
         OrderIntentRepository intentRepo = proxy(OrderIntentRepository.class, (m, a) -> switch (m) {
+            case "findById" -> savedIntents.stream()
+                    .filter(i -> i.getId().equals(a[0]))
+                    .findFirst();
             case "findByIdempotencyKey" -> savedIntents.stream()
                     .filter(i -> i.getIdempotencyKey().equals(a[0]))
                     .findFirst();

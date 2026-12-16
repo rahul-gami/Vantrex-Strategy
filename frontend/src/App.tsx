@@ -2,8 +2,6 @@ import { FormEvent, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
-  CheckCircle2,
-  Database,
   Lock,
   LogOut,
   Power,
@@ -29,6 +27,7 @@ export function App() {
   const [healthError, setHealthError] = useState<string | null>(null);
   const [botState, setBotState] = useState<BotStateDto | null>(null);
   const [liveSlots, setLiveSlots] = useState<SlotCardDto[] | null>(null);
+  const [sseConnected, setSseConnected] = useState(false);
   const [botToggleBusy, setBotToggleBusy] = useState(false);
   const [botError, setBotError] = useState<string | null>(null);
 
@@ -38,7 +37,19 @@ export function App() {
 
   useEffect(() => {
     if (!user || typeof EventSource === 'undefined') return;
+    let wasDisconnected = false;
     const source = new EventSource('/api/v1/stream/dashboard', { withCredentials: true });
+    source.onopen = () => {
+      setSseConnected(true);
+      if (wasDisconnected) {
+        wasDisconnected = false;
+        void loadSystemHealth();
+      }
+    };
+    source.onerror = () => {
+      wasDisconnected = true;
+      setSseConnected(false);
+    };
     source.addEventListener('dashboard-tick', (event) => {
       try {
         const data = JSON.parse((event as MessageEvent).data) as {
@@ -307,6 +318,11 @@ export function App() {
             {botError}
           </div>
         )}
+        {healthError && (
+          <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+            {healthError}
+          </div>
+        )}
 
         <TradingSlotsPanel
           environment={health?.activeEnvironment ?? 'SPOT_TESTNET'}
@@ -325,100 +341,9 @@ export function App() {
         <TradeHistoryAndAnalyticsPanel environment={health?.activeEnvironment ?? 'SPOT_TESTNET'} />
 
         <SystemHealthAndGatesPanel health={health} />
-
-        <section className="rounded-xl border border-slate-800 bg-[#121824] p-5">
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-100">System Foundation Health (Phase 1)</h2>
-              <p className="text-xs text-slate-400">
-                Real-time backend &amp; PostgreSQL status; strategy execution and Binance adapter modules unlock in Phases 2–6.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={loadSystemHealth}
-              className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20"
-            >
-              Refresh Health
-            </button>
-          </div>
-
-          {healthError && (
-            <div role="alert" className="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-              {healthError}
-            </div>
-          )}
-
-          {health && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-lg border border-slate-800 bg-[#0B0F17] p-3">
-                <div className="text-xs text-slate-400">Overall Status</div>
-                <div className="mt-1 flex items-center gap-2 text-sm font-semibold text-emerald-400">
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>{health.overallStatus}</span>
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#0B0F17] p-3">
-                <div className="text-xs text-slate-400">Bot Switch</div>
-                <div className="mt-1 text-sm font-semibold text-slate-200">
-                  {health.botEnabled ? 'ON' : 'OFF'} ({health.globalOperationalState})
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#0B0F17] p-3">
-                <div className="text-xs text-slate-400">Live Readiness</div>
-                <div className="mt-1 text-sm font-semibold text-amber-300">
-                  {health.liveReady ? 'APPROVED' : `BLOCKED (${health.unconfirmedLiveGateCount} gates)`}
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#0B0F17] p-3">
-                <div className="text-xs text-slate-400">Observed At (UTC)</div>
-                <div className="mt-1 text-xs font-mono tabular-nums text-slate-300">{health.observedAt}</div>
-              </div>
-            </div>
-          )}
-
-          {health && (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 text-slate-400">
-                  <tr>
-                    <th className="py-2 pr-4 font-medium">Component</th>
-                    <th className="py-2 pr-4 font-medium">Status</th>
-                    <th className="py-2 pr-4 font-medium">Latency</th>
-                    <th className="py-2 font-medium">Observed At</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60">
-                  {health.components.map((comp) => (
-                    <tr key={comp.component}>
-                      <td className="py-2 pr-4 font-mono text-slate-200 flex items-center gap-2">
-                        <Database className="h-3.5 w-3.5 text-cyan-400" />
-                        {comp.component}
-                      </td>
-                      <td className="py-2 pr-4">
-                        <span
-                          className={`inline-flex rounded px-2 py-0.5 text-[11px] font-medium ${
-                            comp.status === 'UP'
-                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                              : comp.status === 'DOWN'
-                                ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
-                                : 'bg-slate-800 text-slate-300 border border-slate-700'
-                          }`}
-                        >
-                          {comp.status}
-                        </span>
-                      </td>
-                      <td className="py-2 pr-4 tabular-nums text-slate-300">
-                        {comp.latencyMs !== null ? `${comp.latencyMs} ms` : '—'}
-                      </td>
-                      <td className="py-2 font-mono text-slate-400">{comp.observedAt}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+        <div className="flex items-center justify-end text-[11px] text-slate-500">
+          Real-time stream: {sseConnected ? 'LIVE (SSE connected)' : 'RECONNECTING…'}
+        </div>
       </main>
     </div>
   );

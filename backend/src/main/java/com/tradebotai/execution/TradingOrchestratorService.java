@@ -125,7 +125,7 @@ public class TradingOrchestratorService {
         try {
             marketScannerService.runScan(env, overrideBaseUrl);
         } catch (Exception ex) {
-            log.debug("Market scan skipped/failed in {}: {}", env, ex.getMessage());
+            log.warn("Market scan failed in {}: {}", env, ex.getMessage());
         }
 
         Optional<ApiConnectionEntity> connOpt = apiConnectionRepository.findByEnvironment(env);
@@ -174,14 +174,12 @@ public class TradingOrchestratorService {
         Optional<MarketSnapshotEntity> snapshotOpt = marketSnapshotRepository.findById(
                 new MarketSnapshotId(env.name(), trade.getSymbol())
         );
-        if (snapshotOpt.isEmpty() || snapshotOpt.get().getLastPrice() == null) {
-            return;
-        }
-
-        MarketSnapshotEntity snapshot = snapshotOpt.get();
+        BigDecimal currentPrice = snapshotOpt.map(MarketSnapshotEntity::getLastPrice).orElse(null);
         long staleMs = properties.binance() != null ? properties.binance().staleMarketThresholdMs() : 15000L;
-        if (Duration.between(snapshot.getReceivedAt(), Instant.now()).toMillis() > staleMs) {
-            log.warn("Skipping strategy evaluation for {} due to stale market snapshot.", trade.getSymbol());
+        if (currentPrice == null || snapshotOpt.isEmpty()
+                || Duration.between(snapshotOpt.get().getReceivedAt(), Instant.now()).toMillis() > staleMs) {
+            log.warn("Market snapshot missing/stale for active trade {}; skipping strategy evaluation until fresh scan.",
+                    trade.getSymbol());
             return;
         }
 
@@ -204,7 +202,7 @@ public class TradingOrchestratorService {
         );
 
         FourLevelStrategyEngine.StrategyDecision decision =
-                strategyEngine.evaluateActiveTrade(tradeSnapshot, snapshot.getLastPrice());
+                strategyEngine.evaluateActiveTrade(tradeSnapshot, currentPrice);
 
         switch (decision.action()) {
             case TRIGGER_BUY_LEVEL -> {

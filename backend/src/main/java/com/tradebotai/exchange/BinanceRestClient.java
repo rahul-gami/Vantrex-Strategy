@@ -42,9 +42,14 @@ public class BinanceRestClient {
     private final BinanceEnvironmentRegistry environmentRegistry;
     private final BinanceRequestSigner signer;
     private final long recvWindowMs;
+    private final boolean liveEnabled;
 
     private final Map<TradingEnvironment, Long> clockOffsetsMs = new ConcurrentHashMap<>();
+    private final Map<TradingEnvironment, Instant> rateLimitUntil = new ConcurrentHashMap<>();
+    private final Map<TradingEnvironment, CachedExchangeInfo> exchangeInfoCache = new ConcurrentHashMap<>();
     private final AtomicInteger lastUsedWeight1m = new AtomicInteger(0);
+
+    private record CachedExchangeInfo(Map<String, BinanceDtos.ExchangeSymbolInfo> bySymbol, Instant fetchedAt) {}
 
     public BinanceRestClient(
             TradeBotProperties properties,
@@ -62,10 +67,19 @@ public class BinanceRestClient {
         this.environmentRegistry = environmentRegistry;
         this.signer = signer;
         this.recvWindowMs = cfg != null ? cfg.recvWindowMs() : 5000L;
+        this.liveEnabled = properties.live() != null && properties.live().enabled();
     }
 
     public int getLastUsedWeight1m() {
         return lastUsedWeight1m.get();
+    }
+
+    public long getClockOffsetMs(TradingEnvironment env) {
+        return clockOffsetsMs.getOrDefault(env, 0L);
+    }
+
+    public Instant getRateLimitUntil(TradingEnvironment env) {
+        return rateLimitUntil.get(env);
     }
 
     public long syncServerTime(TradingEnvironment env, String overrideBaseUrl) {
@@ -81,6 +95,69 @@ public class BinanceRestClient {
 
     public List<BinanceDtos.ExchangeSymbolInfo> getExchangeInfo(TradingEnvironment env, String overrideBaseUrl) {
         JsonNode root = executePublicGet(env, overrideBaseUrl, "/api/v3/exchangeInfo", Map.of());
+        List<BinanceDtos.ExchangeSymbolInfo> list = parseExchangeSymbolInfos(root);
+        Map<String, BinanceDtos.ExchangeSymbolInfo> map = new ConcurrentHashMap<>();
+        for (BinanceDtos.ExchangeSymbolInfo info : list) {
+            map.put(info.symbol().toUpperCase(), info);
+        }
+        exchangeInfoCache.put(env, new CachedExchangeInfo(map, Instant.now()));
+        return list;
+    }
+
+    public BinanceDtos.ExchangeSymbolInfo getCachedOrFetchSymbolInfo(
+            TradingEnvironment env,
+            String overrideBaseUrl,
+            String symbol
+    ) {
+        CachedExchangeInfo cached = exchangeInfoCache.get(env);
+        if (cached != null && Instant.now().minusSeconds(60).isBefore(cached.fetchedAt())) {
+            BinanceDtos.ExchangeSymbolInfo hit = cached.bySymbol().get(symbol.toUpperCase());
+            if (hit != null) {
+                return hit;
+            }
+        }
+        return getSymbolExchangeInfo(env, overrideBaseUrl, symbol);
+    }
+
+    public void invalidateExchangeInfoCache(TradingEnvironment env) {
+        exchangeInfoCache.remove(env);
+    }
+
+    public void seedSymbolInfoForTest(TradingEnvironment env, BinanceDtos.ExchangeSymbolInfo info) {
+        exchangeInfoCache.compute(env, (k, existing) -> {
+            Map<String, BinanceDtos.ExchangeSymbolInfo> map = existing != null
+                    ? new ConcurrentHashMap<>(existing.bySymbol())
+                    : new ConcurrentHashMap<>();
+            map.put(info.symbol().toUpperCase(), info);
+            return new CachedExchangeInfo(map, Instant.now());
+        });
+    }
+
+    public BinanceDtos.ExchangeSymbolInfo getSymbolExchangeInfo(
+            TradingEnvironment env,
+            String overrideBaseUrl,
+            String symbol
+    ) {
+        JsonNode root = executePublicGet(env, overrideBaseUrl, "/api/v3/exchangeInfo", Map.of("symbol", symbol));
+        List<BinanceDtos.ExchangeSymbolInfo> list = parseExchangeSymbolInfos(root);
+        return list.stream()
+                .filter(s -> symbol.equalsIgnoreCase(s.symbol()))
+                .findFirst()
+                .orElseThrow(() -> new BinanceApiException(
+                        BinanceApiException.ErrorCategory.EXCHANGE_REJECTED,
+                        400,
+                        -1121,
+                        "Symbol not found in Binance Exchange Information: " + symbol,
+                        (Long) null
+                ));
+    }
+
+    public BigDecimal getSymbolPrice(TradingEnvironment env, String overrideBaseUrl, String symbol) {
+        JsonNode root = executePublicGet(env, overrideBaseUrl, "/api/v3/ticker/price", Map.of("symbol", symbol));
+        return dec(root, "price");
+    }
+
+    private List<BinanceDtos.ExchangeSymbolInfo> parseExchangeSymbolInfos(JsonNode root) {
         List<BinanceDtos.ExchangeSymbolInfo> result = new ArrayList<>();
         for (JsonNode sym : root.path("symbols")) {
             BigDecimal minPrice = BigDecimal.ZERO;
@@ -251,6 +328,15 @@ public class BinanceRestClient {
             String secretMaterial,
             Map<String, String> orderParams
     ) {
+        if (env.isLiveRealMoney() && !liveEnabled) {
+            throw new BinanceApiException(
+                    BinanceApiException.ErrorCategory.PERMISSION_DENIED,
+                    403,
+                    -1,
+                    "LIVE real-money order execution is blocked because TRADEBOT_LIVE_ENABLED is false.",
+                    (Long) null
+            );
+        }
         Map<String, String> params = new LinkedHashMap<>(orderParams);
         params.putIfAbsent("newOrderRespType", "FULL");
         JsonNode root = executeSigned(env, overrideBaseUrl, "POST", "/api/v3/order", params,
@@ -347,6 +433,7 @@ public class BinanceRestClient {
             String path,
             Map<String, String> params
     ) {
+        assertNotRateLimited(env);
         String baseUrl = resolveBaseUrl(env, overrideBaseUrl);
         HttpUrl.Builder urlBuilder = HttpUrl.parse(baseUrl + path).newBuilder();
         params.forEach(urlBuilder::addQueryParameter);
@@ -355,7 +442,7 @@ public class BinanceRestClient {
             environmentRegistry.getProfile(env).assertAllowedUrl(url);
         }
         Request request = new Request.Builder().url(url).get().build();
-        return executeHttp(request);
+        return executeHttp(env, request);
     }
 
     private JsonNode executeSigned(
@@ -368,6 +455,34 @@ public class BinanceRestClient {
             String apiKey,
             String secretMaterial
     ) {
+        try {
+            return executeSignedAttempt(env, overrideBaseUrl, method, path, params, authMethod, apiKey, secretMaterial);
+        } catch (BinanceApiException ex) {
+            if (ex.getCategory() == BinanceApiException.ErrorCategory.CLOCK_DRIFT) {
+                try {
+                    syncServerTime(env, overrideBaseUrl);
+                } catch (Exception ignored) {
+                    throw ex;
+                }
+                if ("GET".equals(method)) {
+                    return executeSignedAttempt(env, overrideBaseUrl, method, path, params, authMethod, apiKey, secretMaterial);
+                }
+            }
+            throw ex;
+        }
+    }
+
+    private JsonNode executeSignedAttempt(
+            TradingEnvironment env,
+            String overrideBaseUrl,
+            String method,
+            String path,
+            Map<String, String> params,
+            AuthMethod authMethod,
+            String apiKey,
+            String secretMaterial
+    ) {
+        assertNotRateLimited(env);
         String baseUrl = resolveBaseUrl(env, overrideBaseUrl);
         Map<String, String> signedParams = new LinkedHashMap<>(params);
         signedParams.put("recvWindow", String.valueOf(recvWindowMs));
@@ -396,10 +511,24 @@ public class BinanceRestClient {
             default -> throw new IllegalArgumentException("Unsupported HTTP method: " + method);
         }
 
-        return executeHttp(builder.build());
+        return executeHttp(env, builder.build());
     }
 
-    private JsonNode executeHttp(Request request) {
+    private void assertNotRateLimited(TradingEnvironment env) {
+        Instant until = rateLimitUntil.get(env);
+        if (until != null && Instant.now().isBefore(until)) {
+            long waitSec = Math.max(1L, until.getEpochSecond() - Instant.now().getEpochSecond());
+            throw new BinanceApiException(
+                    BinanceApiException.ErrorCategory.RATE_LIMIT,
+                    429,
+                    -1003,
+                    "Binance rate-limit cooldown active for " + env + "; retry after " + waitSec + "s.",
+                    waitSec
+            );
+        }
+    }
+
+    private JsonNode executeHttp(TradingEnvironment env, Request request) {
         try (Response response = httpClient.newCall(request).execute()) {
             String weightHeader = response.header("X-MBX-USED-WEIGHT-1M");
             if (weightHeader != null) {
@@ -423,6 +552,10 @@ public class BinanceRestClient {
             } catch (Exception ignored) {}
 
             BinanceApiException.ErrorCategory category = classifyError(response.code(), binanceCode);
+            if (category == BinanceApiException.ErrorCategory.RATE_LIMIT) {
+                long cooldownSec = (retryAfter != null && retryAfter > 0) ? retryAfter : 15L;
+                rateLimitUntil.put(env, Instant.now().plusSeconds(cooldownSec));
+            }
             if (category == BinanceApiException.ErrorCategory.CLOCK_DRIFT) {
                 log.warn("Binance timestamp clock drift detected (code={})", binanceCode);
             }

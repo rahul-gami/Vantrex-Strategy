@@ -115,4 +115,50 @@ class BinanceRestClientTest {
                 .satisfies(ex -> assertThat(((BinanceApiException) ex).getCategory())
                         .isEqualTo(BinanceApiException.ErrorCategory.RATE_LIMIT));
     }
+
+    @Test
+    void blocksLiveOrderWhenLiveEnabledIsFalseAndSupportsSpotDemoOrder() throws Exception {
+        String baseUrl = server.url("/").toString().replaceAll("/$", "");
+        assertThatThrownBy(() -> client.placeSpotOrder(
+                TradingEnvironment.LIVE,
+                baseUrl,
+                AuthMethod.HMAC,
+                "live_key_123456",
+                "live_secret_123456",
+                java.util.Map.of("symbol", "BTCUSDT", "side", "BUY", "type", "MARKET", "quoteOrderQty", "100")
+        ))
+                .isInstanceOf(BinanceApiException.class)
+                .satisfies(ex -> assertThat(((BinanceApiException) ex).getCategory())
+                        .isEqualTo(BinanceApiException.ErrorCategory.PERMISSION_DENIED));
+
+        server.enqueue(new MockResponse().setBody("""
+                {
+                  "symbol": "BTCUSDT",
+                  "orderId": 987654,
+                  "clientOrderId": "TB-demo-1",
+                  "transactTime": 1700000000000,
+                  "status": "FILLED",
+                  "side": "BUY",
+                  "type": "MARKET",
+                  "origQty": "0.001",
+                  "executedQty": "0.001",
+                  "cummulativeQuoteQty": "100.00",
+                  "fills": [
+                    {"tradeId": 101, "price": "100000.00", "qty": "0.001", "commission": "0.10", "commissionAsset": "USDT"}
+                  ]
+                }
+                """));
+
+        BinanceDtos.OrderResponse res = client.placeSpotOrder(
+                TradingEnvironment.SPOT_DEMO,
+                baseUrl,
+                AuthMethod.HMAC,
+                "demo_key_123456",
+                "demo_secret_123456",
+                java.util.Map.of("symbol", "BTCUSDT", "side", "BUY", "type", "MARKET", "quoteOrderQty", "100")
+        );
+        assertThat(res.orderId()).isEqualTo(987654L);
+        assertThat(res.status()).isEqualTo("FILLED");
+        assertThat(res.fills()).hasSize(1);
+    }
 }

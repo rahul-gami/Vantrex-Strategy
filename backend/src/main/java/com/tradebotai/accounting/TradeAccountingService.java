@@ -1,6 +1,8 @@
 package com.tradebotai.accounting;
 
+import com.tradebotai.domain.enums.TradingEnvironment;
 import com.tradebotai.exchange.BinanceDtos;
+import com.tradebotai.exchange.BinanceRestClient;
 import com.tradebotai.persistence.entity.CapitalReservationEntity;
 import com.tradebotai.persistence.entity.ExchangeOrderEntity;
 import com.tradebotai.persistence.entity.FillEntity;
@@ -11,6 +13,7 @@ import com.tradebotai.persistence.repo.FillRepository;
 import com.tradebotai.persistence.repo.MarketSnapshotRepository;
 import com.tradebotai.persistence.repo.TradeRepository;
 import com.tradebotai.strategy.FourLevelStrategyEngine;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +36,7 @@ public class TradeAccountingService {
     private final CapitalReservationRepository reservationRepository;
     private final MarketSnapshotRepository marketSnapshotRepository;
     private final FourLevelStrategyEngine strategyEngine;
+    private final BinanceRestClient restClient;
 
     public TradeAccountingService(
             FillRepository fillRepository,
@@ -41,11 +45,24 @@ public class TradeAccountingService {
             MarketSnapshotRepository marketSnapshotRepository,
             FourLevelStrategyEngine strategyEngine
     ) {
+        this(fillRepository, tradeRepository, reservationRepository, marketSnapshotRepository, strategyEngine, null);
+    }
+
+    @Autowired
+    public TradeAccountingService(
+            FillRepository fillRepository,
+            TradeRepository tradeRepository,
+            CapitalReservationRepository reservationRepository,
+            MarketSnapshotRepository marketSnapshotRepository,
+            FourLevelStrategyEngine strategyEngine,
+            BinanceRestClient restClient
+    ) {
         this.fillRepository = fillRepository;
         this.tradeRepository = tradeRepository;
         this.reservationRepository = reservationRepository;
         this.marketSnapshotRepository = marketSnapshotRepository;
         this.strategyEngine = strategyEngine;
+        this.restClient = restClient;
     }
 
     @Transactional
@@ -99,7 +116,11 @@ public class TradeAccountingService {
         BigDecimal totalSellQuote = BigDecimal.ZERO;
         BigDecimal totalFeesUsdt = BigDecimal.ZERO;
 
+        boolean hasUnavailableFeeConversion = false;
         for (FillEntity fill : allFills) {
+            if ("UNAVAILABLE".equals(fill.getConversionSource()) && fill.getCommission().compareTo(BigDecimal.ZERO) > 0) {
+                hasUnavailableFeeConversion = true;
+            }
             totalFeesUsdt = totalFeesUsdt.add(fill.getCommissionUsdtEquivalent());
             if ("BUY".equalsIgnoreCase(fill.getSide())) {
                 totalBuyQuote = totalBuyQuote.add(fill.getQuoteAmount());
@@ -136,6 +157,9 @@ public class TradeAccountingService {
                 && targetBuyLevel <= 4
                 && latestOrder.getExecutedQty().compareTo(BigDecimal.ZERO) > 0
                 && ("FILLED".equalsIgnoreCase(latestOrder.getExchangeStatus())
+                        || "CANCELED".equalsIgnoreCase(latestOrder.getExchangeStatus())
+                        || "CANCELLED".equalsIgnoreCase(latestOrder.getExchangeStatus())
+                        || "EXPIRED".equalsIgnoreCase(latestOrder.getExchangeStatus())
                         || latestOrder.getExecutedQty().compareTo(latestOrder.getOrigQty()) >= 0)) {
             BigDecimal levelAvgPrice = latestOrder.getCummulativeQuoteQty()
                     .divide(latestOrder.getExecutedQty(), 18, RoundingMode.HALF_UP);
@@ -168,6 +192,9 @@ public class TradeAccountingService {
             trade.setNetPnlUsdt(netPnl);
         }
 
+        if (hasUnavailableFeeConversion) {
+            trade.setReconciliationStatus("DISCREPANCY");
+        }
         tradeRepository.save(trade);
 
         final BigDecimal deployedQuote = totalBuyQuote;
@@ -207,13 +234,26 @@ public class TradeAccountingService {
             entity.setConversionSource("FILL_EXECUTION_PRICE");
             entity.setConversionTimestamp(fillTime);
         } else {
+            String pair = asset.toUpperCase() + "USDT";
             BigDecimal rate = marketSnapshotRepository
-                    .findById(new MarketSnapshotId(environment, asset.toUpperCase() + "USDT"))
+                    .findById(new MarketSnapshotId(environment, pair))
                     .map(s -> s.getLastPrice())
                     .orElse(BigDecimal.ZERO);
+            String source = rate.compareTo(BigDecimal.ZERO) > 0 ? "MARKET_SNAPSHOT_" + pair : "UNAVAILABLE";
+            if (rate.compareTo(BigDecimal.ZERO) <= 0 && restClient != null) {
+                try {
+                    BigDecimal liveRate = restClient.getSymbolPrice(TradingEnvironment.valueOf(environment), null, pair);
+                    if (liveRate != null && liveRate.compareTo(BigDecimal.ZERO) > 0) {
+                        rate = liveRate;
+                        source = "BINANCE_TICKER_" + pair;
+                    }
+                } catch (Exception ignored) {
+                    // Leave UNAVAILABLE so discrepancy is flagged visibly
+                }
+            }
             entity.setCommissionUsdtEquivalent(comm.multiply(rate));
             entity.setConversionRate(rate);
-            entity.setConversionSource(rate.compareTo(BigDecimal.ZERO) > 0 ? "MARKET_SNAPSHOT_" + asset + "USDT" : "UNAVAILABLE");
+            entity.setConversionSource(source);
             entity.setConversionTimestamp(fillTime);
         }
     }

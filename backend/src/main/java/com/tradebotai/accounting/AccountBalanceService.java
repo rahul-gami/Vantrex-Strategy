@@ -106,18 +106,39 @@ public class AccountBalanceService {
     @Transactional(readOnly = true)
     public BalanceOverviewDto getLatestOverview(TradingEnvironment environment) {
         return snapshotRepository.findTopByEnvironmentOrderByObservedAtDesc(environment.name())
-                .map(s -> new BalanceOverviewDto(
-                        environment.name(),
-                        s.getExchangeTotalUsdt(),
-                        s.getExchangeFreeUsdt(),
-                        s.getExchangeLockedUsdt(),
-                        s.getBotReservedUsdt(),
-                        s.getBotActiveInvestmentUsdt(),
-                        s.getUnallocatedUsdt(),
-                        s.isExternalDiscrepancy(),
-                        s.getDiscrepancyMessage(),
-                        s.getObservedAt()
-                ))
+                .map(s -> {
+                    List<CapitalReservationEntity> activeReservations = reservationRepository
+                            .findByEnvironmentAndStatusIn(environment.name(), List.of("RESERVED", "SHORTFALL_BLOCKED", "RELEASING"));
+                    BigDecimal totalReservedRemaining = BigDecimal.ZERO;
+                    BigDecimal totalActiveDeployed = BigDecimal.ZERO;
+                    for (CapitalReservationEntity res : activeReservations) {
+                        totalActiveDeployed = totalActiveDeployed.add(res.getDeployedPrincipalUsdt());
+                        BigDecimal undeployedReserved = res.getTotalReservedUsdt()
+                                .subtract(res.getDeployedPrincipalUsdt())
+                                .subtract(res.getActualFeesUsdt())
+                                .max(BigDecimal.ZERO);
+                        totalReservedRemaining = totalReservedRemaining.add(undeployedReserved);
+                    }
+                    BigDecimal rawUnallocated = s.getExchangeFreeUsdt().subtract(totalReservedRemaining);
+                    boolean discrepancy = rawUnallocated.compareTo(BigDecimal.ZERO) < 0;
+                    String discrepancyMsg = discrepancy
+                            ? "Exchange free USDT (" + s.getExchangeFreeUsdt().toPlainString()
+                                    + ") is below remaining bot reservations (" + totalReservedRemaining.toPlainString()
+                                    + "), likely due to external/manual trading or orders."
+                            : null;
+                    return new BalanceOverviewDto(
+                            environment.name(),
+                            s.getExchangeTotalUsdt(),
+                            s.getExchangeFreeUsdt(),
+                            s.getExchangeLockedUsdt(),
+                            totalReservedRemaining,
+                            totalActiveDeployed,
+                            rawUnallocated.max(BigDecimal.ZERO),
+                            discrepancy,
+                            discrepancyMsg,
+                            s.getObservedAt()
+                    );
+                })
                 .orElse(new BalanceOverviewDto(
                         environment.name(),
                         BigDecimal.ZERO,

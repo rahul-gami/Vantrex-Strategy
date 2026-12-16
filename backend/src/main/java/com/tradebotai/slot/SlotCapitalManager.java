@@ -213,9 +213,10 @@ public class SlotCapitalManager {
         BigDecimal unrealizedPnl = null;
         if (currentPrice != null && trade.getWeightedAvgBuyPrice() != null
                 && trade.getTotalBaseAcquired().compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal remainingBase = trade.getTotalBaseAcquired().subtract(trade.getTotalBaseSold());
+            BigDecimal remainingBase = trade.getTotalBaseAcquired().subtract(trade.getTotalBaseSold()).max(BigDecimal.ZERO);
             BigDecimal currentVal = remainingBase.multiply(currentPrice);
-            unrealizedPnl = currentVal.subtract(trade.getTotalBuyQuoteCost());
+            BigDecimal remainingCostBasis = remainingBase.multiply(trade.getWeightedAvgBuyPrice());
+            unrealizedPnl = currentVal.subtract(remainingCostBasis);
         }
 
         return new SlotCardDto(

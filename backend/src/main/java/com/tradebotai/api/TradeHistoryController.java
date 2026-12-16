@@ -120,9 +120,11 @@ public class TradeHistoryController {
                     .findById(new MarketSnapshotId(environment.name(), t.getSymbol()))
                     .map(MarketSnapshotEntity::getLastPrice)
                     .orElse(null);
-            if (currentPrice != null && t.getTotalBaseAcquired().compareTo(BigDecimal.ZERO) > 0) {
-                BigDecimal remBase = t.getTotalBaseAcquired().subtract(t.getTotalBaseSold());
-                activeUnrealizedPnl = activeUnrealizedPnl.add(remBase.multiply(currentPrice).subtract(t.getTotalBuyQuoteCost()));
+            if (currentPrice != null && t.getWeightedAvgBuyPrice() != null
+                    && t.getTotalBaseAcquired().compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal remBase = t.getTotalBaseAcquired().subtract(t.getTotalBaseSold()).max(BigDecimal.ZERO);
+                BigDecimal remCostBasis = remBase.multiply(t.getWeightedAvgBuyPrice());
+                activeUnrealizedPnl = activeUnrealizedPnl.add(remBase.multiply(currentPrice).subtract(remCostBasis));
             }
         }
 

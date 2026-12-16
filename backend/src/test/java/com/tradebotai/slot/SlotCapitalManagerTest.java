@@ -6,6 +6,7 @@ import com.tradebotai.domain.enums.SlotStatus;
 import com.tradebotai.domain.enums.TradingEnvironment;
 import com.tradebotai.monitoring.AuditEventService;
 import com.tradebotai.persistence.entity.AccountBalanceSnapshotEntity;
+import com.tradebotai.persistence.entity.CapitalReservationEntity;
 import com.tradebotai.persistence.entity.StrategyConfigEntity;
 import com.tradebotai.persistence.entity.TradeEntity;
 import com.tradebotai.persistence.entity.TradingSlotEntity;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -60,12 +62,14 @@ class SlotCapitalManagerTest {
         assertThat(created.getSymbol()).isEqualTo("SOLUSDT");
 
         // Insufficient unallocated USDT (4000 < 4024) must block entry
+        balSnap.setExchangeFreeUsdt(new BigDecimal("4000"));
         balSnap.setUnallocatedUsdt(new BigDecimal("4000"));
         assertThatThrownBy(() -> manager.allocateSlotAndReserveCapital(TradingEnvironment.SPOT_TESTNET, "XRPUSDT"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("below required full slot reservation");
 
         // All 3 slots full must block 4th trade
+        balSnap.setExchangeFreeUsdt(new BigDecimal("10000"));
         balSnap.setUnallocatedUsdt(new BigDecimal("10000"));
         SlotCapitalManager fullManager = createManager(
                 List.of(
@@ -118,8 +122,17 @@ class SlotCapitalManagerTest {
                 "findAllByOrderBySlotNumberAsc".equals(m) ? slots : (a != null && a.length > 0 ? a[0] : null));
         TradeRepository tradeRepo = proxy(TradeRepository.class, (m, a) ->
                 "findByCompletedAtIsNullAndStatusNot".equals(m) ? activeTrades : (a != null && a.length > 0 ? a[0] : null));
-        CapitalReservationRepository resRepo = proxy(CapitalReservationRepository.class, (m, a) ->
-                "findByEnvironmentAndStatusIn".equals(m) ? List.of() : (a != null && a.length > 0 ? a[0] : null));
+        List<CapitalReservationEntity> savedReservations = new ArrayList<>();
+        CapitalReservationRepository resRepo = proxy(CapitalReservationRepository.class, (m, a) -> switch (m) {
+            case "findByEnvironmentAndStatusIn" -> savedReservations;
+            case "save" -> {
+                CapitalReservationEntity r = (CapitalReservationEntity) a[0];
+                savedReservations.removeIf(x -> x.getId().equals(r.getId()));
+                savedReservations.add(r);
+                yield r;
+            }
+            default -> a != null && a.length > 0 ? a[0] : null;
+        });
         StrategyConfigRepository stratRepo = proxy(StrategyConfigRepository.class, (m, a) ->
                 "findFirstByIsActiveTrue".equals(m) ? Optional.of(strategy) : Optional.empty());
         MarketSnapshotRepository snapRepo = proxy(MarketSnapshotRepository.class, (m, a) -> Optional.empty());

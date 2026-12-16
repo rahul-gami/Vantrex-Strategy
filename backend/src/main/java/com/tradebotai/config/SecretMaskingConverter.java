@@ -15,13 +15,13 @@ public class SecretMaskingConverter extends MessageConverter {
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern QUERY_SECRET_PATTERN = Pattern.compile(
-            "(?i)(signature|apiSecret|secretKey|privateKey|password)=([^&\\s,;]+)"
+            "(?i)(signature|apiSecret|secretKey|secretMaterial|privateKey|apiKey|password)=([^&\\s,;]+)"
     );
     private static final Pattern HEADER_KEY_PATTERN = Pattern.compile(
             "(?i)(X-MBX-APIKEY|Authorization)\\s*[:=]\\s*([^\\s,;]+)"
     );
     private static final Pattern JSON_SECRET_PATTERN = Pattern.compile(
-            "(?i)\"(secretKey|privateKey|apiKey|password|signature)\"\\s*:\\s*\"([^\"]+)\""
+            "(?i)\"(secretKey|secretMaterial|privateKey|apiKey|password|signature)\"\\s*:\\s*\"([^\"]+)\""
     );
 
     @Override

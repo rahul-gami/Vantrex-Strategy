@@ -92,8 +92,8 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource(TradeBotProperties properties) {
         CorsConfiguration config = new CorsConfiguration();
         List<String> origins = properties.cors() != null && properties.cors().allowedOrigins() != null
-                ? properties.cors().allowedOrigins()
-                : List.of("http://localhost:5173");
+                ? properties.cors().allowedOrigins().stream().map(String::trim).filter(s -> !s.isBlank()).toList()
+                : List.of("http://localhost:5173", "http://localhost:5174", "http://127.0.0.1:5173", "http://127.0.0.1:5174");
         config.setAllowedOrigins(origins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Content-Type", "X-XSRF-TOKEN", "Idempotency-Key"));

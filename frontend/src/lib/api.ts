@@ -254,9 +254,11 @@ function getCookie(name: string): string | null {
   return match ? decodeURIComponent(match.split('=')[1]) : null;
 }
 
-export async function ensureCsrfToken(): Promise<string> {
-  const existing = getCookie('XSRF-TOKEN');
-  if (existing) return existing;
+export async function ensureCsrfToken(forceRefresh = false): Promise<string> {
+  if (!forceRefresh) {
+    const existing = getCookie('XSRF-TOKEN');
+    if (existing) return existing;
+  }
   const res = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
   if (!res.ok) {
     throw new Error('Unable to initialize CSRF protection.');
@@ -267,19 +269,27 @@ export async function ensureCsrfToken(): Promise<string> {
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase();
-  const headers = new Headers(init.headers ?? {});
-  if (!headers.has('Content-Type') && init.body) {
-    headers.set('Content-Type', 'application/json');
+  const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+  const doFetch = async (forceCsrfRefresh: boolean): Promise<Response> => {
+    const headers = new Headers(init.headers ?? {});
+    if (!headers.has('Content-Type') && init.body) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (isMutating) {
+      const csrf = await ensureCsrfToken(forceCsrfRefresh);
+      headers.set('X-XSRF-TOKEN', csrf);
+    }
+    return fetch(path, {
+      ...init,
+      credentials: 'include',
+      headers,
+    });
+  };
+
+  let response = await doFetch(false);
+  if (response.status === 403 && isMutating) {
+    response = await doFetch(true);
   }
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    const csrf = await ensureCsrfToken();
-    headers.set('X-XSRF-TOKEN', csrf);
-  }
-  const response = await fetch(path, {
-    ...init,
-    credentials: 'include',
-    headers,
-  });
 
   if (!response.ok) {
     let payload: ApiErrorPayload = {

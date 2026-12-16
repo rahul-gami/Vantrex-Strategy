@@ -128,12 +128,38 @@ export function TradingSlotsPanel({ environment, liveSlots }: TradingSlotsPanelP
               {slot.symbol ? (
                 <div className="mt-2 space-y-1.5 text-xs">
                   <div className="flex items-baseline justify-between">
-                    <span className="text-base font-semibold text-slate-100">{slot.symbol}</span>
+                    <div>
+                      <span className="text-base font-semibold text-slate-100">{slot.symbol}</span>
+                      {slot.tradeId && (
+                        <span
+                          title={slot.tradeId}
+                          className="ml-2 font-mono text-[10px] text-slate-500"
+                        >
+                          #{slot.tradeId.slice(0, 8)}
+                        </span>
+                      )}
+                    </div>
                     <span className="font-mono text-cyan-300">Level {slot.currentLevelReached}/4</span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-400">
+                    <div>Current Price: {slot.currentPrice ?? '—'}</div>
+                    <div
+                      className={
+                        slot.unrealizedPnlUsdt === null
+                          ? 'text-slate-400'
+                          : Number(slot.unrealizedPnlUsdt) >= 0
+                            ? 'text-emerald-300'
+                            : 'text-rose-300'
+                      }
+                    >
+                      Unrealized P&amp;L:{' '}
+                      {slot.unrealizedPnlUsdt !== null
+                        ? `${Number(slot.unrealizedPnlUsdt) >= 0 ? '+' : ''}${Number(slot.unrealizedPnlUsdt).toFixed(2)} USDT`
+                        : '—'}
+                    </div>
                     <div>Weighted Avg: {slot.weightedAvgBuyPrice ?? '—'}</div>
                     <div>Next Trigger: {slot.nextBuyTriggerPrice ?? '—'}</div>
+                    <div>Trigger Basis: {slot.nextBuyBasisPrice ?? '—'}</div>
                     <div>Deployed: {Number(slot.deployedInvestmentUsdt).toFixed(2)} USDT</div>
                     <div>Reserved: {Number(slot.reservedUsdt).toFixed(2)} USDT</div>
                   </div>

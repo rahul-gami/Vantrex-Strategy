@@ -130,13 +130,14 @@ public class TradeRecoveryService {
 
         List<OutboxActionEntity> pendingActions = outboxActionRepository
                 .findByStatusInAndNextRetryAtLessThanEqualOrderByCreatedAtAsc(
-                        List.of("PENDING", "RETRYING"),
+                        List.of("PENDING", "RETRY_WAIT"),
                         Instant.now()
                 );
 
         for (OutboxActionEntity action : pendingActions) {
             try {
-                if ("MANUAL_EXIT_RETRY".equals(action.getActionType())) {
+                boolean completed = true;
+                if ("COMPLETE_MANUAL_EXIT".equals(action.getActionType())) {
                     TradeEntity trade = tradeRepository.findById(action.getAggregateId()).orElse(null);
                     TradingSlotEntity slot = action.getSlotNumber() != null
                             ? slotRepository.findById(action.getSlotNumber()).orElse(null)
@@ -144,25 +145,80 @@ public class TradeRecoveryService {
                     if (trade != null && slot != null
                             && !"COMPLETED".equals(trade.getStatus())
                             && !"ABORTED_BEFORE_FILL".equals(trade.getStatus())) {
-                        manualExitService.executeExitWorkflow(trade, slot, overrideBaseUrl);
+                        ManualExitService.ManualExitResult exitRes =
+                                manualExitService.executeExitWorkflow(trade, slot, overrideBaseUrl);
                         resumedExits++;
+                        completed = "COMPLETED".equals(exitRes.status())
+                                || "ABORTED_BEFORE_FILL".equals(exitRes.status());
                     }
                 }
-                action.setStatus("COMPLETED");
-                action.setUpdatedAt(Instant.now());
-                outboxActionRepository.save(action);
-                processedOutbox++;
+                if (completed) {
+                    action.setStatus("SUCCEEDED");
+                    action.setUpdatedAt(Instant.now());
+                    outboxActionRepository.save(action);
+                    processedOutbox++;
+                } else {
+                    int nextRetry = action.getRetryCount() + 1;
+                    action.setRetryCount(nextRetry);
+                    long backoffSeconds = Math.min(60L, 1L << Math.min(6, nextRetry));
+                    long jitter = ThreadLocalRandom.current().nextLong(0, 3);
+                    action.setStatus(nextRetry >= 25 ? "DEAD_LETTER_BLOCKED" : "RETRY_WAIT");
+                    action.setNextRetryAt(Instant.now().plusSeconds(backoffSeconds + jitter));
+                    action.setUpdatedAt(Instant.now());
+                    outboxActionRepository.save(action);
+                    failures++;
+                }
             } catch (Exception ex) {
                 failures++;
                 int nextRetry = action.getRetryCount() + 1;
                 action.setRetryCount(nextRetry);
                 long backoffSeconds = Math.min(60L, 1L << Math.min(6, nextRetry));
                 long jitter = ThreadLocalRandom.current().nextLong(0, 3);
-                action.setStatus("RETRYING");
+                action.setStatus(nextRetry >= 25 ? "DEAD_LETTER_BLOCKED" : "RETRY_WAIT");
                 action.setNextRetryAt(Instant.now().plusSeconds(backoffSeconds + jitter));
                 action.setLastError(ex.getMessage());
                 action.setUpdatedAt(Instant.now());
                 outboxActionRepository.save(action);
+            }
+        }
+
+        // Resume any automated EXIT_PENDING trades (Profit/Emergency) with remaining base and no in-flight sell intent
+        List<TradeEntity> pendingExits = tradeRepository.findByCompletedAtIsNullAndStatusNot("ABORTED_BEFORE_FILL")
+                .stream()
+                .filter(t -> "EXIT_PENDING".equals(t.getStatus()))
+                .toList();
+        for (TradeEntity trade : pendingExits) {
+            try {
+                boolean hasManualOutbox = outboxActionRepository
+                        .findFirstByAggregateIdAndActionTypeAndStatusIn(
+                                trade.getId(), "COMPLETE_MANUAL_EXIT", List.of("PENDING", "IN_PROGRESS", "RETRY_WAIT")
+                        )
+                        .isPresent();
+                if (hasManualOutbox) {
+                    continue;
+                }
+                List<OrderIntentEntity> tradeIntents = orderIntentRepository.findByTradeIdOrderByCreatedAtAsc(trade.getId());
+                boolean hasInFlight = tradeIntents.stream()
+                        .anyMatch(i -> UNRESOLVED_INTENTS.contains(i.getState()) || "CREATED".equals(i.getState()));
+                if (hasInFlight) {
+                    continue;
+                }
+                java.math.BigDecimal remaining = trade.getTotalBaseAcquired().subtract(trade.getTotalBaseSold());
+                if (remaining.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                    OrderIntentEntity lastSell = tradeIntents.stream()
+                            .filter(i -> "SELL".equalsIgnoreCase(i.getSide()))
+                            .reduce((a, b) -> b)
+                            .orElse(null);
+                    String actionType = lastSell != null ? lastSell.getActionType() : "SELL_PROFIT";
+                    String exitReason = "SELL_EMERGENCY".equals(actionType) ? "EMERGENCY_EXIT" : "PROFIT_TARGET";
+                    long sellAttempt = tradeIntents.stream().filter(i -> "SELL".equalsIgnoreCase(i.getSide())).count() + 1;
+                    String retryKey = actionType + "_RETRY_" + sellAttempt + ":" + trade.getId();
+                    executionEngineService.submitMarketSell(trade, actionType, exitReason, remaining, retryKey, overrideBaseUrl);
+                    resumedExits++;
+                }
+            } catch (Exception ex) {
+                failures++;
+                log.warn("Recovery could not resume automated exit for {}: {}", trade.getSymbol(), ex.getMessage());
             }
         }
 
