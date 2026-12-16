@@ -88,6 +88,23 @@ export function App() {
     }
   }
 
+  async function handleSwitchEnvironment(env: 'SPOT_TESTNET' | 'SPOT_DEMO') {
+    setBotError(null);
+    try {
+      const updated = await apiRequest<BotStateDto>(`/api/v1/bot/environment/${env}`, {
+        method: 'POST',
+      });
+      setBotState(updated);
+      await loadSystemHealth();
+    } catch (err) {
+      const message =
+        typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : `Failed to switch environment to ${env}`;
+      setBotError(message);
+    }
+  }
+
   async function handleToggleBot() {
     if (!botState) return;
     const turningOn = !botState.botEnabled;
@@ -232,9 +249,25 @@ export function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-3.5">
           <div className="flex items-center gap-3">
             <span className="text-base font-semibold tracking-tight text-slate-100">Trading Bot AI</span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-300">
-              {health?.activeEnvironment ?? 'SPOT_TESTNET'} (NON-LIVE)
-            </span>
+            <div className="inline-flex rounded-full border border-amber-500/40 bg-amber-500/10 p-0.5 text-xs font-medium">
+              {(['SPOT_TESTNET', 'SPOT_DEMO'] as const).map((env) => {
+                const active = (botState?.activeEnvironment ?? health?.activeEnvironment ?? 'SPOT_TESTNET') === env;
+                return (
+                  <button
+                    key={env}
+                    type="button"
+                    onClick={() => handleSwitchEnvironment(env)}
+                    className={`rounded-full px-2.5 py-0.5 transition-colors ${
+                      active
+                        ? 'bg-amber-500/25 text-amber-200 font-semibold'
+                        : 'text-amber-300/70 hover:text-amber-200'
+                    }`}
+                  >
+                    {env}
+                  </button>
+                );
+              })}
+            </div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/80 px-2.5 py-0.5 text-xs font-medium text-slate-300">
               <Lock className="h-3 w-3 text-slate-400" />
               Live Locked ({health?.unconfirmedLiveGateCount ?? 13} gates pending)
