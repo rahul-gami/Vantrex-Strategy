@@ -1,1 +1,1 @@
-{"root":["./src/app.test.tsx","./src/app.tsx","./src/main.tsx","./src/components/apiconnectionpanel.test.tsx","./src/components/apiconnectionpanel.tsx","./src/lib/api.ts","./src/test/setup.ts"],"version":"5.9.3"}
+{"root":["./src/app.test.tsx","./src/app.tsx","./src/main.tsx","./src/components/apiconnectionpanel.test.tsx","./src/components/apiconnectionpanel.tsx","./src/components/marketscannerpanel.test.tsx","./src/components/marketscannerpanel.tsx","./src/lib/api.ts","./src/test/setup.ts"],"version":"5.9.3"}

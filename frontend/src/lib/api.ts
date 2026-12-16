@@ -78,6 +78,42 @@ export interface BalanceOverviewDto {
   observedAt: string | null;
 }
 
+export interface MarketSnapshotDto {
+  symbol: string;
+  lastPrice: string | null;
+  priceChange24hPct: string | null;
+  quoteVolume24hUsdt: string | null;
+  bestBid: string | null;
+  bestAsk: string | null;
+  spreadPct: string | null;
+  executableDepthUsdt: string | null;
+  volatilityMetric: string | null;
+  exchangeStatus: string | null;
+  all4LevelsFilterPass: boolean;
+  eligible: boolean;
+  exclusionReasons: string[];
+  priorityRank: number | null;
+  inTop3: boolean;
+  receivedAt: string;
+}
+
+export interface MarketViewResponse {
+  environment: TradingEnvironment;
+  totalScanned: number;
+  eligibleCount: number;
+  top3: MarketSnapshotDto[];
+  eligibleList: MarketSnapshotDto[];
+  excludedSample: MarketSnapshotDto[];
+}
+
+export interface ScanSummary {
+  environment: TradingEnvironment;
+  evaluatedCount: number;
+  eligibleCount: number;
+  top3Count: number;
+  scannedAt: string;
+}
+
 function getCookie(name: string): string | null {
   const match = document.cookie
     .split('; ')

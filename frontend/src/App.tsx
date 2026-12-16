@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, SystemHealthSnapshot, UserSession } from './lib/api';
 import { ApiConnectionPanel } from './components/ApiConnectionPanel';
+import { MarketScannerPanel } from './components/MarketScannerPanel';
 
 export function App() {
   const [user, setUser] = useState<UserSession | null>(null);
@@ -194,6 +195,8 @@ export function App() {
           defaultEnvironment={health?.activeEnvironment ?? 'SPOT_TESTNET'}
           onSyncCompleted={loadSystemHealth}
         />
+
+        <MarketScannerPanel environment={health?.activeEnvironment ?? 'SPOT_TESTNET'} />
 
         <section className="rounded-xl border border-slate-800 bg-[#121824] p-5">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
